@@ -1,0 +1,5 @@
+__pycache__/
+# raw runs: the answers, tool calls and sub-agent transcripts. RESULTS.md is the record.
+results/
+.env
+cases/*.facts.json
