@@ -19,9 +19,11 @@ import argparse
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import urllib.request
+import uuid
 from datetime import datetime, timezone
 
 # The shared kit (the sibling JunctionRelay_LLMSuiteKit checkout, or JR_SUITEKIT names it).
@@ -55,6 +57,14 @@ CONTAINER = os.environ.get("OWUI_CONTAINER", "open-webui")
 def owui_host():
     """Open WebUI's Docker host as user@host (OWUI_SSH; .env is loaded before any command runs)."""
     return os.environ.get("OWUI_SSH") or sys.exit("OWUI_SSH is not set: user@host of Open WebUI's Docker host")
+
+
+def chat_id_uuid(chat_id):
+    """The chat id from Open WebUI's URL is a UUID. Refuse anything else before it reaches a shell."""
+    try:
+        return str(uuid.UUID(chat_id))
+    except (AttributeError, TypeError, ValueError):
+        sys.exit(f"chat id is not a UUID: {chat_id!r}")
 
 # Runs inside the container: the chat, every sub-agent chat and note created while it ran.
 DUMP = r'''
@@ -130,8 +140,10 @@ def measure(case, run):
 
 
 def pull(case, label, chat_id):
-    out = subprocess.run(["ssh", "-o", "BatchMode=yes", owui_host(), "docker", "exec", "-i", CONTAINER,
-                          "python3", "-", chat_id], input=DUMP, capture_output=True, text=True)
+    chat_id = chat_id_uuid(chat_id)
+    out = subprocess.run(["ssh", "-o", "BatchMode=yes", owui_host(), "docker", "exec", "-i",
+                          shlex.quote(CONTAINER), "python3", "-", shlex.quote(chat_id)],
+                         input=DUMP, capture_output=True, text=True)
     if out.returncode:
         sys.exit(out.stderr.strip())
     run = json.loads(out.stdout)
@@ -218,7 +230,8 @@ def strip_prefix(model_id, prefixes=None):
     """The served name inside an Open WebUI model id ('spark.GLM-5.3-Flash-EXL3' -> 'GLM-5.3-Flash-EXL3').
     A run pulled before the prefixes were recorded reads today's: only the name depends on it, no setup."""
     if prefixes is None:
-        out = subprocess.run(["ssh", "-o", "BatchMode=yes", owui_host(), "docker", "exec", "-i", CONTAINER, "python3", "-"],
+        out = subprocess.run(["ssh", "-o", "BatchMode=yes", owui_host(), "docker", "exec", "-i",
+                              shlex.quote(CONTAINER), "python3", "-"],
                              input=PREFIXES, capture_output=True, text=True)
         if out.returncode:
             sys.exit(f"cannot read Open WebUI's connection prefixes to name the model: {out.stderr.strip()}")
